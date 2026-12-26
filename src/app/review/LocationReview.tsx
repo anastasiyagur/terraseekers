@@ -8,32 +8,10 @@ import {
   type LocationPool,
   type Review,
 } from "@/lib/content/location-pool";
-import { loadStreetView } from "@/lib/google-maps";
+import { findPanorama, loadStreetView, VIEWER_OPTIONS } from "@/lib/google-maps";
 
-const SEARCH_RADIUS_METERS = 1000;
 const LOOKUPS_AT_ONCE = 4;
 const BUTTON = "min-h-11 rounded border px-4 disabled:opacity-50";
-
-/** Looks for Google's own outdoor imagery. This lookup is not billed. */
-async function findPanorama(
-  library: google.maps.StreetViewLibrary,
-  candidate: Candidate,
-): Promise<string | null> {
-  try {
-    const { data } = await new library.StreetViewService().getPanorama({
-      location: { lat: candidate.latitude, lng: candidate.longitude },
-      radius: SEARCH_RADIUS_METERS,
-      preference: google.maps.StreetViewPreference.NEAREST,
-      // OUTDOOR alone still returns user-uploaded photos.
-      sources: [google.maps.StreetViewSource.GOOGLE, google.maps.StreetViewSource.OUTDOOR],
-    });
-    return data.location?.pano ?? null;
-  } catch (cause) {
-    // "Nothing here" is an answer. Anything else is a failure and must not be saved as one.
-    if ((cause as { code?: string }).code === "ZERO_RESULTS") return null;
-    throw cause;
-  }
-}
 
 async function saveReview(review: Review): Promise<Candidate> {
   const response = await fetch("/review/candidates", {
@@ -102,7 +80,7 @@ export function LocationReview() {
       const queue = candidates!.filter((c) => c.status === "unchecked");
       const worker = async () => {
         for (let next = queue.shift(); next; next = queue.shift()) {
-          const found = await findPanorama(library, next);
+          const found = await findPanorama(library, next.latitude, next.longitude);
           replace(
             await saveReview({
               geonameId: next.geonameId,
@@ -141,7 +119,7 @@ export function LocationReview() {
     let pano: string | null;
     try {
       library = await loadLibrary();
-      pano = await findPanorama(library, candidate);
+      pano = await findPanorama(library, candidate.latitude, candidate.longitude);
       if (!pano) throw new Error("Google has no imagery here any more. Reject this one.");
     } catch (cause) {
       clearViewer(); // don't leave the previous place on screen
@@ -162,14 +140,8 @@ export function LocationReview() {
     viewer.current = new library.StreetViewPanorama(element, {
       pano,
       pov,
-      addressControl: false,
-      showRoadLabels: false,
-      fullscreenControl: false,
-      motionTracking: false,
-      motionTrackingControl: false,
       // No walking: the saved view must be the one players start from.
-      linksControl: false,
-      clickToGo: false,
+      ...VIEWER_OPTIONS,
     });
     setViewReady(true);
   }

@@ -131,7 +131,7 @@ test("the real location pool imports, and importing twice adds no copies", async
   for (const c of pool.candidates) {
     await db.query("insert into countries values ($1,$2,$3) on conflict do nothing", [c.countryCode, c.countryName, c.continent]);
   }
-  const rows = toLocationRows(pool);
+  const rows = toLocationRows(pool, pool.candidates);
   const columns = Object.keys(rows[0]).join(",");
   for (let run = 0; run < 2; run++) {
     await db.query(

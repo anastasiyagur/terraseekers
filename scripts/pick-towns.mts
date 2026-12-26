@@ -3,9 +3,8 @@
 // Existing entries and review decisions are kept, so it is safe to run again.
 import fs from "node:fs";
 import path from "node:path";
-import { inflateRawSync } from "node:zlib";
 import type { Candidate, Difficulty, LocationPool } from "../src/lib/content/location-pool.ts";
-import { download, loadCountries, type Country } from "./geonames.mts";
+import { loadCountries, loadTowns, type Country, type Town } from "./geonames.mts";
 
 const ROOT = path.join(import.meta.dirname, "..");
 const POOL_FILE = path.join(ROOT, "content", "location-pool.json");
@@ -14,45 +13,16 @@ const CONTINENTS = ["EU", "AS", "AF", "NA", "SA", "OC"];
 const TIERS: Difficulty[] = ["easy", "medium", "hard"];
 const MAX_PER_COUNTRY = 3;
 
-// GeoNames lists Crimea under Ukraine; skip it because the border is disputed.
-const EXCLUDED_TIMEZONES = new Set(["Europe/Simferopol"]);
-// Parts of towns, and places that are historical, abandoned or destroyed.
-const EXCLUDED_FEATURES = new Set(["PPLX", "PPLH", "PPLQ", "PPLW", "PPLCH"]);
+type NewCandidate = Omit<Candidate, "status" | "heading" | "pitch" | "note">;
 
-type Town = Omit<Candidate, "status" | "heading" | "pitch" | "note">;
-
-/** Reads the only file inside a simple zip archive, using the archive's index. */
-function unzipSingle(zip: Buffer): string {
-  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
-  if (end < 0) throw new Error("Not a valid zip file. Delete .cache/geonames and retry.");
-  const index = zip.readUInt32LE(end + 16);
-  const compressedSize = zip.readUInt32LE(index + 20);
-  const local = zip.readUInt32LE(index + 42);
-  const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28);
-  return inflateRawSync(zip.subarray(start, start + compressedSize)).toString("utf8");
-}
-
-function readTowns(text: string, countries: Map<string, Country>): Town[] {
-  const towns: Town[] = [];
-  for (const line of text.split("\n")) {
-    const c = line.split("\t");
-    const country = countries.get(c[8]);
-    const population = Number(c[14]);
-    if (!country || population < 5000) continue;
-    if (EXCLUDED_FEATURES.has(c[7]) || EXCLUDED_TIMEZONES.has(c[17])) continue;
-    towns.push({
-      geonameId: Number(c[0]),
-      town: c[1],
-      countryCode: c[8],
-      countryName: country.name,
-      continent: country.continent,
-      latitude: Number(c[4]),
-      longitude: Number(c[5]),
-      population,
-      difficulty: population >= 500_000 ? "easy" : population >= 50_000 ? "medium" : "hard",
-    });
-  }
-  return towns;
+function withDifficulty(town: Town, country: Country): NewCandidate {
+  const { population } = town;
+  return {
+    ...town,
+    countryName: country.name,
+    continent: country.continent,
+    difficulty: population >= 500_000 ? "easy" : population >= 50_000 ? "medium" : "hard",
+  };
 }
 
 function randomItem<T>(items: T[]): T {
@@ -60,28 +30,28 @@ function randomItem<T>(items: T[]): T {
 }
 
 /** Rotates through continents and town sizes, preferring countries used least so far. */
-function pick(towns: Town[], existing: Candidate[], count: number): Town[] {
+function pick(towns: NewCandidate[], existing: Candidate[], count: number): NewCandidate[] {
   const usedIds = new Set(existing.map((c) => c.geonameId));
   const perCountry = new Map<string, number>();
   for (const c of existing) perCountry.set(c.countryCode, (perCountry.get(c.countryCode) ?? 0) + 1);
 
-  const groups = new Map<string, Map<string, Town[]>>(); // continent+size -> country -> towns
+  const groups = new Map<string, Map<string, NewCandidate[]>>(); // continent+size -> country -> towns
   for (const town of towns) {
     if (usedIds.has(town.geonameId)) continue;
     const key = `${town.continent}:${town.difficulty}`;
-    const group = groups.get(key) ?? new Map<string, Town[]>();
+    const group = groups.get(key) ?? new Map<string, NewCandidate[]>();
     groups.set(key, group);
     group.set(town.countryCode, [...(group.get(town.countryCode) ?? []), town]);
   }
 
-  const picked: Town[] = [];
+  const picked: NewCandidate[] = [];
   let foundAny = true;
   while (picked.length < count && foundAny) {
     foundAny = false;
     for (const tier of TIERS) {
       for (const continent of CONTINENTS) {
         if (picked.length >= count) break;
-        const group = groups.get(`${continent}:${tier}`) ?? new Map<string, Town[]>();
+        const group = groups.get(`${continent}:${tier}`) ?? new Map<string, NewCandidate[]>();
         const open = [...group].filter(
           ([code, list]) => list.length > 0 && (perCountry.get(code) ?? 0) < MAX_PER_COUNTRY,
         );
@@ -115,7 +85,9 @@ const pool: LocationPool = fs.existsSync(POOL_FILE)
     };
 
 const countries = new Map((await loadCountries()).map((c) => [c.code, c]));
-const towns = readTowns(unzipSingle(await download("cities5000.zip")), countries);
+const towns = (await loadTowns())
+  .filter((town) => countries.has(town.countryCode))
+  .map((town) => withDifficulty(town, countries.get(town.countryCode)!));
 const added = pick(towns, pool.candidates, count);
 pool.candidates.push(
   ...added.map((town) => ({ ...town, status: "unchecked" as const, heading: 0, pitch: 0, note: "" })),

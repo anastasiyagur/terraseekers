@@ -2,17 +2,17 @@
 
 # TerraSeekers
 
-A geography learning game: look around real street-level imagery, pick the right country from four choices, then learn which clues gave it away. Five rounds per practice game, three difficulties, no account needed.
+A geography learning game: look around a real street-level photo, guess the country in up to five tries with hints, then pick the town from four choices. Five rounds per practice game, three difficulties, no account needed.
 
 Full specification: `docs/SPEC.md`. Read the relevant section before starting work on it: 3 gameplay, 6 database, 7 security, 8 API, 9 content, 11 frontend and imagery, 12 tests, 13 phases.
 
-## Current phase: 1 — Content database
+## Current phase: 3 — Playable MVP
 
-1. Done: tables and rules in `supabase/migrations/`, tests, import script, `/api/health`.
-2. The user runs the migration in the Supabase SQL editor, then `npm run db:import`, then checks `/api/health`.
-3. Write questions for pool locations (three distractors and an explanation from independent sources), import them as drafts, and publish.
+Done: content tables, location pool, game rules (database functions), API and a plain playable screen at `/`.
 
-Still open from Phase 0.5: how Google bills a five-round game, and whether its terms allow this use. `src/app/spike` can be deleted once billing is known. Towns were added to the pool without anyone viewing them (`auto_approved`); `/review` can still approve or reject each one.
+Next: play-test with people, remove bad places at `/review`, then distance clues (capital to capital; see spec section 3).
+
+Before launch: rate limiting, deleting expired games, how Google bills a five-round game, and whether its terms allow this use. `src/app/spike` can be deleted once billing is known. Many places were added without anyone viewing them (`auto_approved`).
 
 Work on the current phase only, and update this section when it changes.
 
@@ -27,11 +27,10 @@ Work on the current phase only, and update this section when it changes.
 ## Rules that must hold
 
 - The server picks questions, grades answers and keeps score. Never trust points, timing or correctness from the browser.
-- Never send the correct country, place name or explanation before the round is answered, and never send future rounds.
-- Each round has exactly four different countries in a stored order, and accepts one answer. Retries must not score twice.
+- Never send the country or town before it is guessed or the round is over, and never send future rounds. `game_state` in the migrations is the only place that decides this.
+- Each round allows five different country guesses, then one town pick. Retries must not score twice.
 - A broken round can be skipped: no points, and not counted as wrong.
 - Multi-table writes happen in one Postgres transaction (a database function), not several Supabase calls.
-- Published questions are never edited: retire and replace them.
 - Every table has RLS enabled explicitly, with no `anon` or `authenticated` access to game or content tables. Supabase secret keys stay in server-only modules.
 - Do not store Google imagery or anything its lookups return (addresses, panorama IDs, dates, coordinates), hide its attribution, or copy other games' content. Never mark a location verified unless someone checked it; `auto_approved` is not verified.
 

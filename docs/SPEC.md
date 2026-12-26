@@ -4,6 +4,8 @@
 
 The short working rules and current phase live in `CLAUDE.md` at the repo root. This file is the full reference.
 
+**Changed in December 2026:** the game is now "guess the country in five tries, then pick the town", not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
+
 ## 1. Instructions for Claude Code
 
 You are helping develop TerraSeekers in an existing Next.js repository on Windows. Act as a senior full-stack engineer and a collaborative technical mentor. Implement the project incrementally, explain major architectural choices, and verify each milestone before advancing.
@@ -42,23 +44,18 @@ Do not copy the assets, interface, wording, level layouts or proprietary content
 
 ## 3. MVP gameplay contract
 
-1. Player selects easy, medium or hard.
-2. Server creates a practice game and chooses five different active, verified locations for that difficulty. Prefer varied countries; enforce unique locations within the game.
-3. Only the current round is sent to the browser, including imagery configuration and exactly four unique answer options in randomized order.
-4. Player looks around the panorama, submits one answer, and cannot change it afterward.
-5. Server verifies that the option belongs to the current round, grades it, persists the result, and returns the correct answer, location information, educational explanation, and points awarded.
-6. Player presses Next to continue. After round five, the game is completed and a final score is displayed.
-7. Practice games can be played repeatedly. Persistent account history, ranked competition and time bonuses are not MVP requirements.
+1. The player picks easy, medium or hard. The server picks five random active places of that level, each in a different country.
+2. The browser gets only the current round: the view, the guesses so far and the hints earned.
+3. **Country:** the player types a country, with up to five tries. The right answer earns 100, 80, 60, 40 or 20 points.
+4. Misses unlock hints in order: continent, rounded population, first letter of the country.
+5. **Town:** a correct country unlocks one pick from four towns in that country, worth 100 points.
+6. Five misses, or a wrong town, end the round. Points already earned are kept. The answer is then shown.
+7. A round with a broken photo can be skipped. It is marked as skipped, and points already earned are kept.
+8. After five rounds the player sees the total out of 1,000 and a list of the places.
 
-| Difficulty | Description | Points/correct | Five-round maximum |
-|---|---|---:|---:|
-| easy | Distinctive landmarks, recognizable cities, obvious clues | 100 | 500 |
-| medium | Everyday streets and subtle regional clues | 200 | 1,000 |
-| hard | Rural or unfamiliar places and similar-looking regions | 300 | 1,500 |
+Practice games are unlimited and need no account. Wrong towns are picked by code (`scripts/wrong-towns.mts`): same country, similar size, at least 50 km away where possible. Difficulty starts as a guess from town size and can be changed at `/review`.
 
-Wrong answers receive zero points. If the imagery fails to load, the player can **skip the broken round**: it scores zero points, is excluded from accuracy, and is not treated as a wrong guess. Never silently award points for broken content. Defer replacement of ranked rounds until fairness rules are designed.
-
-Difficulty belongs to the question, not only to the location: a recognizable scene can become harder when presented with more plausible alternatives. A location also has a suggested difficulty for curator convenience. Show accuracy (correct / answered rounds, excluding skipped rounds) separately from raw points. Use separate difficulty leaderboards or normalized scores if ranked games are introduced.
+Planned next: distance and direction clues after a wrong country, measured between capitals and rounded to 100 km. Check capitals against a second source, and use Tel Aviv and Ramallah as plain map points for Israel and the Palestinian Territories. Later: optional "how you could tell" explanations and a daily challenge.
 
 ## 4. Technology and deployment
 
@@ -175,17 +172,15 @@ Correct country is derived from the associated location; do not add a redundant 
 
 ### 6.2 Session entities (Phase 2)
 
-| Table | Proposed fields | Constraints / purpose |
-|---|---|---|
-| games | id uuid PK, guest_token_hash nullable, user_id nullable FK to auth.users when auth is introduced, mode, difficulty, status, total_rounds default 5, current_round default 1, started_at, completed_at nullable, expires_at | Server-generated identity; one owner; current round restricted to 1–5 for MVP; mode practice, status active/completed/abandoned |
-| game_rounds | id uuid PK, game_id FK, round_number, question_id FK, location_id FK, correct_country_snapshot FK, points_possible, selected_country nullable FK, is_correct nullable, points_awarded nullable, presented_at nullable, answered_at nullable, skipped_at nullable | Unique(game_id,round_number), unique(game_id,location_id); restrict score range; all answer fields set together; a round is answered or skipped, never both |
-| game_round_options | round_id FK, country_code FK, slot smallint, PRIMARY KEY(round_id,slot) | slots 1–4; UNIQUE(round_id,country_code); stored order is stable |
+Defined in `supabase/migrations/20261226210000_games.sql`.
 
-Session snapshots preserve the chosen question, options, correct country, difficulty-derived points, and order as played. For metadata and explanations, rely on immutable published questions/locations or also snapshot fields required for historical results. Use a composite foreign key from (round_id,selected_country) to the round options (round_id,country_code), or equivalent transactional validation.
+| Table | Purpose |
+|---|---|
+| games | One game: hashed guest token, difficulty, status, current round, expiry after 24 hours |
+| game_rounds | Five per game. Copies the answer, view and four shuffled town options at the start, so later edits cannot change a game. Holds stage (country, town, done), points and skipped |
+| round_guesses | Each country guess. A country can be guessed once per round, five guesses at most |
 
-Prefer deriving total score as SUM(points_awarded) from rounds initially, rather than maintaining duplicate mutable totals. If a cached games.total_score is added later, update it atomically and verify it against the authoritative rounds.
-
-Use ON DELETE RESTRICT for content referenced by historical games; deactivate/retire content instead of deleting. Cascading deletes from a game to its rounds and options may be appropriate for expired guest-session cleanup.
+All rules are in database functions (`start_game`, `get_game`, `guess_country`, `guess_town`, `skip_round`, `next_round`). Each one locks the game, checks ownership, makes one change and returns `game_state`, the only thing sent to the browser. The score is always added up from the rounds.
 
 ### 6.3 Future extensions (do not implement prematurely)
 
@@ -267,73 +262,19 @@ Rate-limit session creation, round submissions, skips and imagery usage. Use a d
 
 ## 8. API contract
 
-API paths below are proposed; implement coherently under /api/games. Use JSON, consistent error objects, and explicit status codes. No public endpoint that dumps all coordinates or correct answers. Never expose correct_country_snapshot or educational explanation before grading.
+JSON only. Every game route returns the full current state, typed as `GameState` in `src/lib/game/types.ts`.
 
-### POST /api/games — start
+| Route | Body | Does |
+|---|---|---|
+| POST /api/games | difficulty | Starts a game and sets the guest cookie |
+| GET /api/games/:gameId | | Resumes after a refresh |
+| POST /api/games/:gameId/country | roundId, countryCode | Guesses the country |
+| POST /api/games/:gameId/town | roundId, town | Picks the town |
+| POST /api/games/:gameId/skip | roundId | Skips a broken round |
+| POST /api/games/:gameId/next | roundId | Goes to the next round |
+| GET /api/countries | | Lists countries for the search box |
 
-Request:
-```json
-{"difficulty":"medium"}
-```
-Response 201:
-```json
-{
-  "gameId":"<uuid>",
-  "status":"active",
-  "difficulty":"medium",
-  "score":0,
-  "totalRounds":5,
-  "round":{
-    "id":"<uuid>",
-    "number":1,
-    "pointsPossible":200,
-    "imagery":{"provider":"google-street-view","latitude":0,"longitude":0,"heading":0,"pitch":0},
-    "options":[{"code":"ES","name":"Spain"},{"code":"PT","name":"Portugal"},{"code":"FR","name":"France"},{"code":"IT","name":"Italy"}]
-  }
-}
-```
-Coordinates in this example are placeholders, not a playable question. On insufficient verified content, return a controlled 409/503 response with a user-safe message; do not repeat locations to fill a five-round game.
-
-### GET /api/games/:gameId — resume
-
-Return authorized current state, stable options, score and round count, and feedback if the currently presented round has already been answered. No future rounds. For completed games, return result summary and answered-round feedback as appropriate.
-
-### POST /api/games/:gameId/answer — submit
-
-Request:
-```json
-{"roundId":"<uuid>","countryCode":"PT"}
-```
-Response:
-```json
-{
-  "roundId":"<uuid>",
-  "correct":true,
-  "correctCountry":{"code":"PT","name":"Portugal"},
-  "selectedCountry":"PT",
-  "location":{"name":"Porto"},
-  "explanation":"Look for Portuguese-language clues and local architecture.",
-  "pointsAwarded":200,
-  "score":200,
-  "status":"active"
-}
-```
-Only an option belonging to that round is legal. A duplicate identical submission returns the existing recorded result without awarding points twice; a conflicting second answer returns 409. A stale/future round submission is rejected. When last round is answered, return status completed and final result. Include server timestamps when useful, not raw internal records.
-
-### POST /api/games/:gameId/next — advance
-
-Request: {"roundId":"<currently answered or skipped round UUID>"}.
-Return stable next round DTO, or completed result if none remains. Use expected round ID to ensure retrying the same request cannot advance twice.
-
-### POST /api/games/:gameId/skip — skip a broken round
-
-Request: {"roundId":"<current unanswered round UUID>"}. Verify ownership and that it is the current, unanswered round, then mark it skipped: no points, excluded from accuracy, correct answer not revealed. Repeating the request is safe; skipping an answered round, or answering a skipped one, returns 409. Skipping is for practice only. Reasoned player reports (no_coverage, inappropriate, wrong_location) come in Phase 4.
-
-Standard error format:
-```json
-{"error":{"code":"INVALID_DIFFICULTY","message":"Choose easy, medium or hard."}}
-```
-Use 400 for invalid input, 401/403 or non-enumerating 404 for access denials, 409 for state conflicts, 429 for rate limits, 503 for temporary content/provider failures and 500 for unexpected safe errors.
+The country, town and town options are null until they are due. Repeating the same request is safe and never scores twice. Errors look like `{"error":{"code":"WRONG_ROUND","message":"..."}}`: 400 invalid input, 403 another website, 404 not found or not yours, 409 out of order, 503 too few places, 500 anything else. The list is in `src/lib/game/errors.ts`.
 
 ## 9. Content sourcing and ingestion
 

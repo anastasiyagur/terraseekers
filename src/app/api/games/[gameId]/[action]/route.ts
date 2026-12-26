@@ -1,0 +1,36 @@
+import { errorResponse, GameError } from "@/lib/game/errors";
+import { requireGuest } from "@/lib/game/guest";
+import { readBody, requireText, requireUuid } from "@/lib/game/request";
+import { callGame } from "@/lib/game/service";
+
+/**
+ * Plays one move. Every body needs { roundId }, plus:
+ *   country: { countryCode }   town: { town }   skip and next: nothing else
+ */
+export async function POST(request: Request, ctx: RouteContext<"/api/games/[gameId]/[action]">) {
+  const { gameId, action } = await ctx.params;
+  try {
+    const body = await readBody(request);
+    const move = {
+      p_game_id: requireUuid(gameId),
+      p_round_id: requireUuid(body.roundId),
+      p_token_hash: await requireGuest(),
+    };
+    switch (action) {
+      case "country":
+        return Response.json(
+          await callGame("guess_country", { ...move, p_country_code: requireText(body.countryCode) }),
+        );
+      case "town":
+        return Response.json(await callGame("guess_town", { ...move, p_town: requireText(body.town) }));
+      case "skip":
+        return Response.json(await callGame("skip_round", move));
+      case "next":
+        return Response.json(await callGame("next_round", move));
+      default:
+        throw new GameError("INVALID_REQUEST");
+    }
+  } catch (cause) {
+    return errorResponse(cause);
+  }
+}
