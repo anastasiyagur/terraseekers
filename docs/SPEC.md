@@ -96,7 +96,7 @@ Adapt the paths to the existing project; use src/ only if it is already configur
 terraseekers/
   CLAUDE.md
   docs/SPEC.md
-  content/questions.draft.json
+  content/location-pool.json
   .env.example
   .gitignore
   package.json
@@ -157,17 +157,17 @@ Use UUIDs for internal records and uppercase ISO 3166-1 alpha-2 country codes fo
 
 | Table | Proposed fields | Constraints / purpose |
 |---|---|---|
-| countries | code text PK, name text, region text, subregion text (nullable) | Unique code; independent sourced country catalog |
-| locations | id uuid PK, country_code FK, title, city nullable, latitude, longitude, heading default 0, pitch default 0, suggested_difficulty nullable, imagery_provider, coverage_status, verified_at nullable, source_url nullable, source_license nullable, active default false, created_at, updated_at | Independently sourced coordinates; valid coordinate and camera ranges; inactive until manually verified |
+| countries | code text PK, name text, continent text (GeoNames continent code) | Unique code; independent sourced country catalog |
+| locations | id uuid PK, country_code FK, town, geoname_id unique, population int nullable (from GeoNames), latitude, longitude, heading default 0, pitch default 0, suggested_difficulty nullable, imagery_provider, coverage_status, reviewed default false, source, source_license, active default false, created_at, updated_at | Independently sourced coordinates; valid coordinate and camera ranges; reviewed is true only when a person approved the view |
 | questions | id uuid PK, location_id FK, difficulty, explanation text, status, created_at, published_at nullable | Draft/published/retired; explanation revealed after answer; published versions immutable |
 | question_options | question_id FK, country_code FK, PRIMARY KEY(question_id,country_code) | Four distinct country options, one of which matches the location's country |
 
 Recommended enum/check values:
 - difficulty: easy, medium, hard.
-- coverage_status: pending, verified, unavailable, stale.
+- coverage_status: pending, available, unavailable, stale.
 - question status: draft, published, retired.
 - latitude between -90 and 90, longitude between -180 and 180; heading >= 0 and < 360; pitch between -90 and 90.
-- On publishing: location is active and verified, explanation is nonempty, exactly four distinct options exist, and one option matches locations.country_code.
+- On publishing: location is active and has imagery available, explanation is nonempty, exactly four distinct options exist, and one option matches locations.country_code.
 
 Correct country is derived from the associated location; do not add a redundant is_correct field to question_options. Editing a published location's country or question's choices is not allowed: retire the question and create a new one (with a new location record if the location changed). This prevents historical results from changing without needing content versioning in the MVP.
 
@@ -254,7 +254,7 @@ Use a server-only Supabase client; ensure it cannot be imported into client comp
 Example .env.example (placeholders only):
 
 ```dotenv
-SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_URL=
 SUPABASE_SECRET_KEY=
 NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=
 ```
@@ -362,7 +362,7 @@ Never bulk download or permanently store Google Street View imagery or provider-
 7. Recheck stale locations periodically using permitted mechanisms, retire bad content, and review skipped rounds (later, player reports).
 8. Recalibrate difficulty with gameplay statistics only after sufficient observations.
 
-Start with 15 hand-written questions (5 per difficulty) in Phase 0.5, before any import tooling. For MVP, seed four or more countries plus enough countries for diverse distractors, then 15–30 candidate locations (target 10 per difficulty). Seed rows must be marked inactive/unverified until checked. Verify at least five playable, distinct locations per difficulty before enabling the full game. Mock content may be used only in automated tests or explicitly labeled development fixtures; never call unverified imagery verified.
+Start with 15 questions (5 per difficulty) written in Phase 0.5 for approved pool locations. For MVP, seed four or more countries plus enough countries for diverse distractors, then 15–30 candidate locations (target 10 per difficulty). Seed rows must be marked inactive/unverified until checked. Verify at least five playable, distinct locations per difficulty before enabling the full game. Mock content may be used only in automated tests or explicitly labeled development fixtures; never call unverified imagery verified.
 
 ### Curator question design
 
@@ -447,7 +447,9 @@ Street View is the biggest risk, so test it before building around it.
 - Check: panoramas load at the intended place, clues are visible, address and street labels do not reveal the answer, it works on mobile, and Google's logo and attribution stay visible.
 - Measure billing in the Google Cloud console: does moving one viewer to a new location count as another load? Listed price as of December 2026: 5,000 free Dynamic Street View loads per month, then $14 per 1,000. Recheck before enabling billing.
 - Read the Google Maps Platform terms, which prohibit storing Google Maps content or creating content from it (section 3.2.3). Settle whether choosing locations and writing clues while viewing Street View is allowed. Until then, write clues from independent sources. Evaluate Mapillary if the answer is no.
-- Write 15 real questions (5 per difficulty) in `content/questions.draft.json`: coordinates with source, correct country, three distractors, explanation. Try them on a few people.
+- Build the location pool. `npm run pool:pick` adds random towns from GeoNames (CC BY 4.0, credit required in the app) to `content/location-pool.json`, spread across continents and town sizes. At `/review` (local only), check them for Google imagery and approve or reject each one, setting difficulty and starting angle.
+- The Maps policies also say not to "construct a location index from Street View imagery". The pool therefore stores only GeoNames data and our own decisions. Confirm with Google that this use is allowed before scaling the pool or launching.
+- Write at least 15 questions (5 per difficulty) for approved locations: three distractors and an explanation from independent sources. Try them on a few people.
 
 **Exit gate:** a written go/no-go on the imagery provider covering loading, answer leaks, cost per game and terms; 15 draft questions playtested. Then delete the spike page.
 
@@ -478,7 +480,7 @@ Street View is the biggest risk, so test it before building around it.
 **Exit gate:** five real, verified, distinct rounds playable in each difficulty, no console errors during normal flow, proper errors for unavailable imagery, tests and build passing (or explicit documented limitations).
 
 ### Phase 4 — Content scalability
-- Build candidate ingestion and validation scripts, curator review workflow and categories.
+- Extend the Phase 0.5 town picker and review page (database-backed, categories, stale-imagery checks).
 - Expand to approximately 100 locations per difficulty as coverage, sourcing and quality allow.
 - Add player location reports, and descriptive accuracy and distractor statistics. Track usage and performance.
 
