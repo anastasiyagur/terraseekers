@@ -74,7 +74,8 @@
 
 /* Street View. Nothing may cover its bottom edge or bottom right corner while a photo shows. */
 .photo{position:relative;min-height:0;overflow:hidden;background:var(--color-support);color:var(--color-on-support)}
-.viewer,.cover{position:absolute;inset:0}.cover{z-index:1;display:grid;place-items:center;overflow:auto;background:var(--color-support)}
+/* isolation keeps Google's own layers below ours, such as the red glow */
+.viewer,.cover{position:absolute;inset:0}.viewer{isolation:isolate}.cover{z-index:1;display:grid;place-items:center;overflow:auto;background:var(--color-support)}
 
 /* the round */
 .round{position:relative;height:100%;overflow:hidden;display:grid;grid-template-rows:minmax(0,1fr) auto}

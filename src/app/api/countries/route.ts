@@ -17,6 +17,8 @@ export async function GET() {
         name,
         continents: also_continent ? [continent, also_continent] : [continent],
       })),
+      // The host answers repeat visits itself, so they do not reach the database.
+      { headers: { "Cache-Control": "public, max-age=0, s-maxage=3600" } },
     );
   } catch (cause) {
     return errorResponse(cause);

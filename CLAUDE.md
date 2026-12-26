@@ -2,7 +2,7 @@
 
 # TerraSeekers
 
-A geography learning game: look around a real street-level photo, pick the continent (one try), type the country (three tries with hints), then pick the town from four choices. Every round has a 90-second timer. Five rounds per practice game, three difficulties, no account needed.
+A geography learning game: look around a real street-level photo, pick the continent (one try), type the country (three tries with hints), then pick the town from four choices. Every round has a 60-second timer. Five rounds per practice game, three difficulties, no account needed.
 
 Full specification: `docs/SPEC.md`. Read the relevant section before starting work on it: 3 gameplay, 6 database, 7 security, 8 API, 9 content, 11 frontend and imagery, 12 tests, 13 phases.
 
@@ -12,7 +12,7 @@ Done: content tables, location pool, game rules (database functions), API and a 
 
 Next: play-test with people, remove bad places at `/review`, then distance clues (capital to capital; see spec section 3).
 
-Before launch: rate limiting, deleting expired games, how Google bills a five-round game, and whether its terms allow this use. `src/app/spike` can be deleted once billing is known. Many places were added without anyone viewing them (`auto_approved`).
+Before launch: a quota at Google (someone can copy the browser key, and our own daily limits don't cover that), deleting expired games, and whether Google's terms allow this use. Google bills one Street View viewer per game, plus one per page reload; confirm in the billing report. `src/app/spike` can be deleted. Many places were added without anyone viewing them (`auto_approved`).
 
 Work on the current phase only, and update this section when it changes.
 

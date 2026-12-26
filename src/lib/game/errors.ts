@@ -14,6 +14,8 @@ const GAME_ERRORS: Record<string, { status: number; message: string }> = {
   TOWN_NOT_OPEN: { status: 409, message: "You cannot choose a town now." },
   ROUND_FINISHED: { status: 409, message: "This round is already finished." },
   ROUND_NOT_FINISHED: { status: 409, message: "Finish this round first." },
+  TOO_MANY_GAMES: { status: 429, message: "You've played all your games for today. Come back tomorrow!" },
+  SITE_LIMIT_REACHED: { status: 429, message: "All of today's free games have been played. Come back tomorrow!" },
   NOT_ENOUGH_LOCATIONS: { status: 503, message: "There are not enough places for this level yet." },
 };
 

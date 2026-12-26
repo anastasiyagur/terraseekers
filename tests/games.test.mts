@@ -141,14 +141,14 @@ test("the clock starts when the photo has loaded, and only once", async () => {
   let game = await start(true);
   assert.equal(game.round.msLeft, null);
   game = await call("begin_round", game.gameId, ME, game.round.id);
-  assert.equal(game.round.msLeft, 90000);
+  assert.equal(game.round.msLeft, 60000);
   await setClock(40);
   assert.equal((await call("begin_round", game.gameId, ME, game.round.id)).round.msLeft, 40000);
   assert.equal((await start(true)).round.msLeft, null);
 });
 
 test("guessing without starting the clock starts it", async () => {
-  assert.equal((await startAtCountry(true)).round.msLeft, 90000);
+  assert.equal((await startAtCountry(true)).round.msLeft, 60000);
 });
 
 test("when time runs out the round ends, and earned points stay", async () => {

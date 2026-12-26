@@ -49,7 +49,7 @@ export function StartScreen(props: {
             <b>Pick the town</b> from four choices for 100 more.
           </li>
           <li>
-            <b>Beat the clock.</b> 90 seconds a round, starting when the photo loads.
+            <b>Beat the clock.</b> 60 seconds a round, starting when the photo loads.
           </li>
         </ol>
         {props.notice}

@@ -4,7 +4,7 @@
 
 The short working rules and current phase live in `CLAUDE.md` at the repo root. This file is the full reference.
 
-**Changed in December 2026:** the game is now "continent, then country in three tries, then town", with a 90-second timer, not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
+**Changed in December 2026:** the game is now "continent, then country in three tries, then town", with a 60-second timer, not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
 
 ## 1. Instructions for Claude Code
 
@@ -50,11 +50,11 @@ Do not copy the assets, interface, wording, level layouts or proprietary content
 4. **Country:** the player types a country on that continent, with up to three tries, worth 80, 50 or 20 points. The first miss unlocks the rounded population, the second the first letter.
 5. **Town:** a correct country unlocks one pick from four towns in that country, worth 100 points.
 6. Three country misses, or a wrong town, end the round. Points already earned are kept. The answer is then shown.
-7. **Timer:** 90 seconds a round, in every game. The last 15 seconds blink red. When time runs out, the result shows until the player starts the next round. It starts when the photo has loaded (`begin`) or at the first guess. The server decides when time is up, with 2 seconds of grace for a guess in transit. Earned points are kept.
+7. **Timer:** 60 seconds a round, in every game. The last 15 seconds blink red. When time runs out, the result shows until the player starts the next round. It starts when the photo has loaded (`begin`) or at the first guess. The server decides when time is up, with 2 seconds of grace for a guess in transit. Earned points are kept.
 8. A round with a broken photo can be skipped. It is marked as skipped, and points already earned are kept.
 9. After five rounds the player sees the total out of 1,000 and a list of the places.
 
-Practice games are unlimited and need no account. Wrong towns are picked by code (`scripts/wrong-towns.mts`): same country, similar size, at least 50 km away where possible. Difficulty starts as a guess from town size and can be changed at `/review`.
+Practice games need no account. New games are limited per day: 20 per internet connection and 120 for the whole site (`usage_limits`, see `20261227010000_daily_limits.sql`), because Google bills one viewer per game. Wrong towns are picked by code (`scripts/wrong-towns.mts`): same country, similar size, at least 50 km away where possible. Difficulty starts as a guess from town size and can be changed at `/review`.
 
 Planned next: distance and direction clues after a wrong country, measured between capitals and rounded to 100 km. Check capitals against a second source, and use Tel Aviv and Ramallah as plain map points for Israel and the Palestinian Territories. Later: optional "how you could tell" explanations and a daily challenge.
 
@@ -173,7 +173,7 @@ Correct country is derived from the associated location; do not add a redundant 
 
 ### 6.2 Session entities (Phase 2)
 
-Defined in `supabase/migrations/20261226210000_games.sql` and changed by `20261226230000_continent_and_timer.sql`.
+Defined in `supabase/migrations/20261226210000_games.sql` and changed by `20261226230000_continent_and_timer.sql` and `20261227000000_one_minute_rounds.sql`.
 
 | Table | Purpose |
 |---|---|

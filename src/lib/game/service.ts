@@ -4,7 +4,7 @@ import { GameError } from "./errors";
 import type { GameState } from "./types";
 
 /** Runs one of the game functions from supabase/migrations. Each is a single transaction. */
-export async function callGame(name: string, args: Record<string, string | boolean>): Promise<GameState> {
+export async function callGame(name: string, args: Record<string, string | boolean | null>): Promise<GameState> {
   const { data, error } = await createServerClient().rpc(name, args);
   // P0001 is an error raised on purpose by our own functions, with a code as its message.
   if (error?.code === "P0001") throw new GameError(error.message);
