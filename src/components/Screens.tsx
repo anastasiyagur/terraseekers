@@ -1,8 +1,9 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
 import type { Difficulty } from "@/lib/content/location-pool";
 import type { GameState, RoundSummary } from "@/lib/game/types";
+import { SoundToggle } from "./SoundToggle";
 import { CountUp, Credit, Icon, LogoMark, PlaceStamp, stampState, type StampState } from "./ui";
 
 // Matches how scripts/pick-towns.mts sorts towns by size.
@@ -24,9 +25,8 @@ const PILE = [
 export function StartScreen(props: {
   disabled: boolean;
   notice: ReactNode;
-  onStart: (difficulty: Difficulty, timed: boolean) => void;
+  onStart: (difficulty: Difficulty) => void;
 }) {
-  const [timed, setTimed] = useState(true);
   return (
     <div className="start">
       <main className="say">
@@ -48,6 +48,9 @@ export function StartScreen(props: {
           <li>
             <b>Pick the town</b> from four choices for 100 more.
           </li>
+          <li>
+            <b>Beat the clock.</b> 90 seconds a round, starting when the photo loads.
+          </li>
         </ol>
         {props.notice}
         <div className="levels" role="group" aria-label="Choose a level">
@@ -57,7 +60,7 @@ export function StartScreen(props: {
                 type="button"
                 className="level perf"
                 disabled={props.disabled}
-                onClick={() => props.onStart(difficulty, timed)}
+                onClick={() => props.onStart(difficulty)}
               >
                 <b>{name}</b>
                 <span>{places}</span>
@@ -65,13 +68,10 @@ export function StartScreen(props: {
             </div>
           ))}
         </div>
-        <label className="timed">
-          <input type="checkbox" checked={timed} onChange={(event) => setTimed(event.target.checked)} />
-          <span>
-            <b>Play against the clock.</b> 90 seconds a round, starting when the photo loads.
-          </span>
-        </label>
-        <p>Five rounds, up to 200 points each.</p>
+        <div className="extras">
+          <p>Five rounds, up to 200 points each.</p>
+          <SoundToggle />
+        </div>
       </main>
       <div className="art" aria-hidden="true">
         <div className="pile">
@@ -153,6 +153,7 @@ export function ResultsScreen(props: { game: GameState; fresh: boolean; onLeave:
         <button type="button" className="btn main" onClick={props.onLeave}>
           Play again
         </button>
+        <SoundToggle />
       </header>
       <main>
         <ol className="sheet">

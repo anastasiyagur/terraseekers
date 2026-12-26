@@ -7,6 +7,9 @@ const ICONS = {
   tick: "M2.5 8.5l3.5 4 7.5-9",
   lock: "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5",
   warning: "M8 2.5v7M8 13v.1",
+  back: "M10 3L5 8l5 5",
+  soundOn: "M2 6h2.5L8 3v10L4.5 10H2zM10.5 6a3 3 0 0 1 0 4M12.5 4a6 6 0 0 1 0 8",
+  soundOff: "M2 6h2.5L8 3v10L4.5 10H2zM10.5 6l4 4m0-4l-4 4",
 };
 
 export function Icon({ name }: { name: keyof typeof ICONS }) {

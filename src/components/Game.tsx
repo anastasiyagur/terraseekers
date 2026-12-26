@@ -3,10 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import type { Difficulty } from "@/lib/content/location-pool";
 import { request, RequestError } from "@/lib/game/client";
+import { outcomeOf } from "@/lib/game/outcome";
 import { CONTINENTS, type Country, type GameState } from "@/lib/game/types";
+import { playSound } from "@/lib/sound";
+import { LeaveGame } from "./LeaveGame";
 import { Panorama } from "./Panorama";
 import { ContinentPanel, CountryPanel, describeResult, hintValues, ResultPanel, TownPanel } from "./RoundPanels";
 import { ExpiredScreen, LoadingScreen, ResultsScreen, StartScreen } from "./Screens";
+import { SoundToggle } from "./SoundToggle";
 import { endTime, Timer } from "./Timer";
 import { LogoMark, Notice, PlaceStamp } from "./ui";
 import { usePhoneKeyboard } from "./usePhoneKeyboard";
@@ -78,15 +82,20 @@ export function Game() {
   /** Sends one move and shows the new state. Sending the same move twice never scores twice. */
   async function move(action: () => Promise<GameState>): Promise<boolean> {
     setBusy(true);
-    moves.current += 1;
+    const thisMove = (moves.current += 1);
     try {
       const next = await action();
+      // The player left while this was on its way, so do not bring the old game back.
+      if (moves.current !== thisMove) return false;
       setProblem(null);
       setFresh(true);
+      const outcome = game && outcomeOf(game, next);
+      if (outcome) playSound(outcome);
       show(next);
       setAnnouncement(describeMove(next));
       return true;
     } catch (cause) {
+      if (moves.current !== thisMove) return false;
       if (cause instanceof RequestError && cause.code === "GAME_NOT_FOUND") {
         setExpired(true);
       } else if (cause instanceof RequestError && cause.status === 409) {
@@ -122,11 +131,12 @@ export function Game() {
     }
   }
 
-  async function start(difficulty: Difficulty, timed: boolean) {
+  async function start(difficulty: Difficulty) {
+    playSound("start");
     setProblem(null);
     setLoading("Finding five places…");
     try {
-      const started = await request<GameState>("/api/games", { difficulty, timed });
+      const started = await request<GameState>("/api/games", { difficulty });
       localStorage.setItem(SAVED_GAME, started.gameId);
       setShowResults(false);
       setFresh(false);
@@ -141,7 +151,7 @@ export function Game() {
             ? cause.message
             : "Check your connection, then try again.",
         label: "Try again",
-        retry: () => void start(difficulty, timed),
+        retry: () => void start(difficulty),
       });
     } finally {
       setLoading(null);
@@ -151,10 +161,13 @@ export function Game() {
   const play = (action: "continent" | "country" | "town" | "timeup" | "skip" | "next", extra?: object) => {
     const url = `/api/games/${game!.gameId}/${action}`;
     const body = { roundId: game!.round.id, ...extra };
+    if (action === "continent" || action === "country" || action === "town") playSound("submit");
+    if (action === "next") playSound("next");
     return move(() => request<GameState>(url, body));
   };
 
   function leave() {
+    moves.current += 1;
     localStorage.removeItem(SAVED_GAME);
     setGame(null);
     setExpired(false);
@@ -183,13 +196,11 @@ export function Game() {
           <span className="logo">
             <LogoMark size={28} />
             <b className="font-normal">TerraSeekers</b>
+            <LeaveGame onLeave={leave} />
           </span>
           <div>
-            {endsAt !== null && round.stage !== "done" && (
-              <Timer key={endsAt} endsAt={endsAt} onEnd={() => void play("timeup")} />
-            )}
             <span className="stat">
-              Round{" "}
+              <span className="word">Round </span>
               <b>
                 {round.number} of {totalRounds}
               </b>
@@ -197,9 +208,13 @@ export function Game() {
             <span className="stat">
               Score <b>{score}</b>
             </span>
+            <SoundToggle />
           </div>
         </header>
         <div className="photo">
+          {endsAt !== null && round.stage !== "done" && (
+            <Timer key={endsAt} endsAt={endsAt} onEnd={() => void play("timeup")} />
+          )}
           <Panorama
             view={round.view}
             attempt={attempt}
@@ -314,7 +329,7 @@ function describeMove({ round }: GameState): string {
   const last = round.guesses.at(-1);
   if (!last) {
     const continent = CONTINENTS[round.continent!];
-    return `${round.continentPoints ? "Yes" : "No"}, it is ${continent}. ${round.continentPoints} points. Which country is this?`;
+    return `${round.continentPoints ? "Yes" : "No"}, it is ${continent}. ${round.continentPoints} points. Which country in ${continent}?`;
   }
   const hint = hintValues(round)[round.guesses.length - 1];
   return `${last.name} is wrong. ${hint ? `New hint: ${hint}. ` : ""}Tries left: ${round.guessesLeft}.`;

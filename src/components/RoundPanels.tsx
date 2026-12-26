@@ -59,8 +59,9 @@ function Steps({ round }: { round: Round }) {
         >
           {index < current ? (
             <>
-              <Icon name={points ? "tick" : "cross"} />
-              <span className="name">{answer}</span> <b>+{points}</b>
+              {/* A missed continent shows the right one, so a cross beside it would mislead. */}
+              {points > 0 && <Icon name="tick" />}
+              <span className="name">{points > 0 ? answer : `It's ${answer}`}</span> <b>+{points}</b>
             </>
           ) : (
             <>
@@ -172,6 +173,10 @@ export function CountryPanel(
         </ol>
       </div>
       <ul className="hints" aria-label="Hints">
+        <li className={`hint perf ${fresh && misses.length === 0 ? "a-peel" : ""}`}>
+          <span>Continent</span>
+          <b>{CONTINENTS[continent]}</b>
+        </li>
         {["Population", "First letter"].map((name, index) => {
           const missesNeeded = index + 1 - misses.length;
           if (missesNeeded > 0) {

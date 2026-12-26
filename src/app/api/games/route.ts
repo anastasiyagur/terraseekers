@@ -3,13 +3,13 @@ import { getOrCreateGuest } from "@/lib/game/guest";
 import { readBody, requireText } from "@/lib/game/request";
 import { callGame } from "@/lib/game/service";
 
-/** Starts a game. Body: { difficulty, timed }. The timer is on unless timed is false. */
+/** Starts a game. Body: { difficulty }. Every game is timed. */
 export async function POST(request: Request) {
   try {
-    const { difficulty, timed } = await readBody(request);
+    const { difficulty } = await readBody(request);
     const state = await callGame("start_game", {
       p_difficulty: requireText(difficulty),
-      p_timed: timed !== false,
+      p_timed: true,
       p_token_hash: await getOrCreateGuest(),
     });
     return Response.json(state, { status: 201 });

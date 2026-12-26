@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { Icon } from "./ui";
 
 const LOW_SECONDS = 15;
 
@@ -36,15 +35,17 @@ export function Timer(props: { endsAt: number; onEnd: () => void }) {
   if (seconds === null) return null;
   const low = seconds <= LOW_SECONDS;
   return (
-    <span className={`stat ${low ? "low" : ""}`}>
-      {low && <Icon name="warning" />}
-      <span className="sr">Time left </span>
-      <b>
-        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-      </b>
+    <>
+      {low && <div className="hurry" aria-hidden="true" />}
+      <p className={`clock ${low ? "low" : ""}`}>
+        <span>Time left</span>{" "}
+        <b>
+          {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+        </b>
+      </p>
       <span className="sr" role="status">
         {low && seconds > 0 ? `${LOW_SECONDS} seconds left` : ""}
       </span>
-    </span>
+    </>
   );
 }

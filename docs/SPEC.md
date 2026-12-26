@@ -4,7 +4,7 @@
 
 The short working rules and current phase live in `CLAUDE.md` at the repo root. This file is the full reference.
 
-**Changed in December 2026:** the game is now "continent, then country in three tries, then town", with an optional timer, not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
+**Changed in December 2026:** the game is now "continent, then country in three tries, then town", with a 90-second timer, not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
 
 ## 1. Instructions for Claude Code
 
@@ -50,7 +50,7 @@ Do not copy the assets, interface, wording, level layouts or proprietary content
 4. **Country:** the player types a country on that continent, with up to three tries, worth 80, 50 or 20 points. The first miss unlocks the rounded population, the second the first letter.
 5. **Town:** a correct country unlocks one pick from four towns in that country, worth 100 points.
 6. Three country misses, or a wrong town, end the round. Points already earned are kept. The answer is then shown.
-7. **Timer:** 90 seconds a round, on by default, and can be turned off on the start screen. It starts when the photo has loaded (`begin`) or at the first guess. The server decides when time is up, with 2 seconds of grace for a guess in transit. Earned points are kept.
+7. **Timer:** 90 seconds a round, in every game. The last 15 seconds blink red. When time runs out, the result shows until the player starts the next round. It starts when the photo has loaded (`begin`) or at the first guess. The server decides when time is up, with 2 seconds of grace for a guess in transit. Earned points are kept.
 8. A round with a broken photo can be skipped. It is marked as skipped, and points already earned are kept.
 9. After five rounds the player sees the total out of 1,000 and a list of the places.
 
@@ -267,7 +267,7 @@ JSON only. Every game route returns the full current state, typed as `GameState`
 
 | Route | Body | Does |
 |---|---|---|
-| POST /api/games | difficulty, timed | Starts a game and sets the guest cookie |
+| POST /api/games | difficulty | Starts a game and sets the guest cookie |
 | GET /api/games/:gameId | | Resumes after a refresh |
 | POST /api/games/:gameId/begin | roundId | Starts the clock once the photo has loaded |
 | POST /api/games/:gameId/timeup | roundId | Ends the round if its time is up |

@@ -2,7 +2,7 @@
 
 # TerraSeekers
 
-A geography learning game: look around a real street-level photo, pick the continent (one try), type the country (three tries with hints), then pick the town from four choices. There is an optional 90-second timer. Five rounds per practice game, three difficulties, no account needed.
+A geography learning game: look around a real street-level photo, pick the continent (one try), type the country (three tries with hints), then pick the town from four choices. Every round has a 90-second timer. Five rounds per practice game, three difficulties, no account needed.
 
 Full specification: `docs/SPEC.md`. Read the relevant section before starting work on it: 3 gameplay, 6 database, 7 security, 8 API, 9 content, 11 frontend and imagery, 12 tests, 13 phases.
 
