@@ -1,267 +1,277 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { DIFFICULTIES, type Difficulty } from "@/lib/content/location-pool";
-import type { Country, GameState, Round } from "@/lib/game/types";
-import { CountryGuess } from "./CountryGuess";
+import { useEffect, useRef, useState } from "react";
+import type { Difficulty } from "@/lib/content/location-pool";
+import { request, RequestError } from "@/lib/game/client";
+import type { Country, GameState } from "@/lib/game/types";
 import { Panorama } from "./Panorama";
+import { CountryPanel, describeResult, hintValues, ResultPanel, TownPanel } from "./RoundPanels";
+import { ExpiredScreen, LoadingScreen, ResultsScreen, StartScreen } from "./Screens";
+import { LogoMark, Notice, PlaceStamp } from "./ui";
+import { usePhoneKeyboard } from "./usePhoneKeyboard";
 
 const SAVED_GAME = "terraseekers-game";
-const BUTTON = "min-h-11 rounded border px-4 disabled:opacity-50";
-const CONTINENTS: Record<string, string> = {
-  AF: "Africa",
-  AN: "Antarctica",
-  AS: "Asia",
-  EU: "Europe",
-  NA: "North America",
-  OC: "Oceania",
-  SA: "South America",
-};
 
-async function request<T>(url: string, body?: object): Promise<T> {
-  const response = await fetch(url, {
-    method: body ? "POST" : "GET",
-    headers: body && { "Content-Type": "application/json" },
-    body: body && JSON.stringify(body),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    throw new Error(data?.error?.message ?? "Something went wrong. Please try again.");
-  }
-  return data;
-}
+type Problem = { title: string; text: string; label: string; retry: () => void };
 
 export function Game() {
-  const [loading, setLoading] = useState(true);
+  const root = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState<string | null>("Opening the game…");
   const [countries, setCountries] = useState<Country[]>([]);
   const [game, setGame] = useState<GameState | null>(null);
   const [showResults, setShowResults] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fresh, setFresh] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [announcement, setAnnouncement] = useState("");
+  // Which round the last photo result belongs to. Any other round is still loading.
+  const [photo, setPhoto] = useState<{ roundId: string; result: "ready" | "failed" } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    async function load() {
+  usePhoneKeyboard(root);
+
+  async function open() {
+    try {
       setCountries(await request<Country[]>("/api/countries"));
       const saved = localStorage.getItem(SAVED_GAME);
       if (!saved) return;
-      // An old or expired game is not an error: just show the start screen.
-      setGame(await request<GameState>(`/api/games/${saved}`).catch(() => null));
+      try {
+        setGame(await request<GameState>(`/api/games/${saved}`));
+      } catch (cause) {
+        // An old game is not an error: just show the start screen.
+        if (!(cause instanceof RequestError && cause.status < 500)) throw cause;
+        localStorage.removeItem(SAVED_GAME);
+      }
+    } catch {
+      setProblem({
+        title: "The game didn't open.",
+        text: "Check your connection, then try again.",
+        label: "Try again",
+        retry: () => {
+          setProblem(null);
+          setLoading("Opening the game…");
+          void open();
+        },
+      });
+    } finally {
+      setLoading(null);
     }
-    load()
-      .catch((cause) => setError(cause.message))
-      .finally(() => setLoading(false));
+  }
+
+  useEffect(() => {
+    void open();
+    // Once, when the page opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function run(action: () => Promise<GameState>) {
+  /** Sends one move and shows the new state. Sending the same move twice never scores twice. */
+  async function move(action: () => Promise<GameState>): Promise<boolean> {
     setBusy(true);
-    setError(null);
     try {
-      setGame(await action());
+      const next = await action();
+      setProblem(null);
+      setFresh(true);
+      setGame(next);
+      setAnnouncement(describeMove(next));
+      return true;
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Something went wrong.");
+      if (cause instanceof RequestError && cause.code === "GAME_NOT_FOUND") {
+        setExpired(true);
+      } else if (cause instanceof RequestError && cause.status === 409) {
+        setProblem({
+          title: cause.message,
+          text: "You may have this game open somewhere else.",
+          label: "Catch up",
+          retry: () => void move(() => request<GameState>(`/api/games/${game!.gameId}`)),
+        });
+      } else {
+        setProblem({
+          title: "That didn't go through.",
+          text: "Check your connection. Sending it again won't cost an extra try.",
+          label: "Send again",
+          retry: () => void move(action),
+        });
+      }
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  const start = (difficulty: Difficulty) =>
-    run(async () => {
+  async function start(difficulty: Difficulty) {
+    setProblem(null);
+    setLoading("Finding five places…");
+    try {
       const started = await request<GameState>("/api/games", { difficulty });
       localStorage.setItem(SAVED_GAME, started.gameId);
       setShowResults(false);
-      return started;
-    });
+      setFresh(false);
+      setGame(started);
+      setAnnouncement(describeMove(started));
+    } catch (cause) {
+      setProblem({
+        title: "The game didn't start.",
+        text:
+          cause instanceof RequestError && cause.status < 500
+            ? cause.message
+            : "Check your connection, then try again.",
+        label: "Try again",
+        retry: () => void start(difficulty),
+      });
+    } finally {
+      setLoading(null);
+    }
+  }
 
-  const play = (action: "country" | "town" | "skip" | "next", extra?: object) =>
-    run(() =>
-      request<GameState>(`/api/games/${game!.gameId}/${action}`, {
-        roundId: game!.round.id,
-        ...extra,
-      }),
-    );
+  const play = (action: "country" | "town" | "skip" | "next", extra?: object) => {
+    const url = `/api/games/${game!.gameId}/${action}`;
+    const body = { roundId: game!.round.id, ...extra };
+    return move(() => request<GameState>(url, body));
+  };
 
   function leave() {
     localStorage.removeItem(SAVED_GAME);
     setGame(null);
-    setError(null);
+    setExpired(false);
+    setProblem(null);
+    setAnnouncement("");
+  }
+
+  const notice = problem && (
+    <Notice
+      title={problem.title}
+      action={{ label: problem.label, onClick: problem.retry, disabled: busy }}
+    >
+      {problem.text}
+    </Notice>
+  );
+
+  function renderRound({ round, score, status, totalRounds }: GameState) {
+    const photoState = photo?.roundId === round.id ? photo.result : "loading";
+    const panel = { round, busy, fresh, notice };
+    const ready = photoState === "ready";
+    const skip = () => void play("skip");
+    return (
+      <div className="round">
+        <header className="bar">
+          <span className="logo">
+            <LogoMark size={28} />
+            <b className="font-normal">TerraSeekers</b>
+          </span>
+          <div>
+            <span className="stat">
+              Round{" "}
+              <b>
+                {round.number} of {totalRounds}
+              </b>
+            </span>
+            <span className="stat">
+              Score <b>{score}</b>
+            </span>
+          </div>
+        </header>
+        <div className="photo">
+          <Panorama
+            view={round.view}
+            attempt={attempt}
+            onResult={(result) => setPhoto({ roundId: round.id, result })}
+          />
+          {photoState === "loading" && (
+            <div className="cover">
+              <div className="wait" role="status">
+                <PlaceStamp round={round.number} state="blank" />
+                <h2>Loading the photo…</h2>
+              </div>
+            </div>
+          )}
+          {photoState === "failed" && (
+            <div className="cover">
+              <div className="wait" role="alert">
+                <h2>This photo didn&apos;t load</h2>
+                {round.stage !== "done" && (
+                  <p>Try it again, or skip it. A skipped round doesn&apos;t count as wrong.</p>
+                )}
+                <div className="acts">
+                  <button
+                    type="button"
+                    className="btn main"
+                    onClick={() => {
+                      setPhoto(null);
+                      setAttempt(attempt + 1);
+                    }}
+                  >
+                    Try again
+                  </button>
+                  {round.stage !== "done" && (
+                    <button type="button" className="btn quiet" disabled={busy} onClick={skip}>
+                      Skip round
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+        {round.stage === "country" && (
+          <CountryPanel
+            key={round.id}
+            {...panel}
+            countries={countries}
+            ready={ready}
+            onGuess={({ code }) => play("country", { countryCode: code })}
+            onSkip={skip}
+          />
+        )}
+        {round.stage === "town" && (
+          <TownPanel
+            {...panel}
+            ready={ready}
+            onPick={(town) => void play("town", { town })}
+            onSkip={skip}
+          />
+        )}
+        {round.stage === "done" && (
+          <ResultPanel
+            {...panel}
+            isLast={status === "completed"}
+            onNext={() => (status === "completed" ? setShowResults(true) : void play("next"))}
+          />
+        )}
+      </div>
+    );
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 p-4">
-      <h1 className="text-2xl font-bold">TerraSeekers</h1>
-      {error && (
-        <p role="alert" className="border border-red-600 p-2">
-          {error}
-        </p>
-      )}
+    <div ref={root} className="postmark">
+      <p className="sr" role="status">
+        {announcement}
+      </p>
       {loading ? (
-        <p>Loading...</p>
+        <LoadingScreen text={loading} />
+      ) : expired ? (
+        <ExpiredScreen onRestart={leave} />
       ) : !game ? (
-        <Start busy={busy} onStart={start} />
+        <StartScreen disabled={countries.length === 0} notice={notice} onStart={start} />
       ) : showResults && game.summary ? (
-        <Results game={game} onLeave={leave} />
+        <ResultsScreen game={game} fresh={fresh} onLeave={leave} />
       ) : (
-        <>
-          <p>
-            Round {game.round.number} of {game.totalRounds} · Score {game.score}
-          </p>
-          <Panorama view={game.round.view} />
-          <Guesses round={game.round} />
-          {game.round.stage === "country" && (
-            <CountryGuess
-              key={game.round.id}
-              countries={countries}
-              guessed={game.round.guesses.map((guess) => guess.code)}
-              guessesLeft={game.round.guessesLeft}
-              busy={busy}
-              onGuess={(countryCode) => play("country", { countryCode })}
-            />
-          )}
-          {game.round.stage === "town" && (
-            <TownGuess round={game.round} busy={busy} onGuess={(town) => play("town", { town })} />
-          )}
-          {game.round.stage === "done" ? (
-            <RoundResult
-              round={game.round}
-              isLast={game.status === "completed"}
-              busy={busy}
-              onNext={() => (game.status === "completed" ? setShowResults(true) : play("next"))}
-            />
-          ) : (
-            <button
-              type="button"
-              className={`${BUTTON} self-start`}
-              disabled={busy}
-              onClick={() => play("skip")}
-            >
-              Photo broken? Skip round
-            </button>
-          )}
-        </>
+        renderRound(game)
       )}
-      <footer className="mt-auto pt-6 text-sm">
-        Place data from{" "}
-        <a className="underline" href="https://www.geonames.org/">
-          GeoNames
-        </a>{" "}
-        (
-        <a className="underline" href="https://creativecommons.org/licenses/by/4.0/">
-          CC BY 4.0
-        </a>
-        ), adapted.
-      </footer>
-    </main>
-  );
-}
-
-function Start({ busy, onStart }: { busy: boolean; onStart: (difficulty: Difficulty) => void }) {
-  return (
-    <>
-      <p>Look around the photo and work out where in the world it is.</p>
-      <ol className="list-decimal pl-6">
-        <li>Guess the country. You have five tries, and each miss can unlock a hint.</li>
-        <li>Then pick the town from four choices for 100 more points.</li>
-      </ol>
-      <p>Five rounds, up to 200 points each.</p>
-      <div className="flex flex-wrap gap-2">
-        {DIFFICULTIES.map((difficulty) => (
-          <button
-            key={difficulty}
-            type="button"
-            className={`${BUTTON} capitalize`}
-            disabled={busy}
-            onClick={() => onStart(difficulty)}
-          >
-            {difficulty}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
-function Guesses({ round }: { round: Round }) {
-  const { continent, population, firstLetter } = round.hints;
-  return (
-    <div aria-live="polite">
-      {round.guesses.length > 0 && (
-        <ul>
-          {round.guesses.map((guess) => (
-            <li key={guess.code}>
-              {guess.correct ? "✓ Correct" : "✗ Wrong"}: {guess.name}
-            </li>
-          ))}
-        </ul>
-      )}
-      {continent && <p>Hint: it is in {CONTINENTS[continent] ?? continent}.</p>}
-      {population !== null && (
-        <p>Hint: about {population.toLocaleString("en")} people live in this town.</p>
-      )}
-      {firstLetter && <p>Hint: the country starts with {firstLetter}.</p>}
     </div>
   );
 }
 
-function TownGuess(props: { round: Round; busy: boolean; onGuess: (town: string) => void }) {
-  return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 font-bold">
-        +{props.round.countryPoints} points. Which town in {props.round.country!.name}?
-      </legend>
-      {props.round.townOptions!.map((town) => (
-        <button
-          key={town}
-          type="button"
-          className={`${BUTTON} text-left`}
-          disabled={props.busy}
-          onClick={() => props.onGuess(town)}
-        >
-          {town}
-        </button>
-      ))}
-    </fieldset>
-  );
-}
-
-function RoundResult(props: { round: Round; isLast: boolean; busy: boolean; onNext: () => void }) {
-  const { round } = props;
-  return (
-    <div className="flex flex-col items-start gap-2" aria-live="polite">
-      <p className="font-bold">
-        It was {round.town}, {round.country!.name}.
-      </p>
-      {round.chosenTown && (
-        <p>
-          {round.chosenTown === round.town ? "✓ Correct town" : "✗ Wrong town"}: {round.chosenTown}
-        </p>
-      )}
-      <p>
-        {round.skipped ? "Round skipped. " : ""}
-        {round.countryPoints + round.townPoints} points this round.
-      </p>
-      <button type="button" className={BUTTON} disabled={props.busy} onClick={props.onNext}>
-        {props.isLast ? "See results" : "Next round"}
-      </button>
-    </div>
-  );
-}
-
-function Results({ game, onLeave }: { game: GameState; onLeave: () => void }) {
-  return (
-    <div className="flex flex-col items-start gap-3">
-      <h2 className="text-xl font-bold">
-        You scored {game.score} out of {game.totalRounds * 200}
-      </h2>
-      <ol className="list-decimal pl-6">
-        {game.summary!.map((round) => (
-          <li key={round.number}>
-            {round.town}, {round.country}: {round.points} points{round.skipped ? " (skipped)" : ""}
-          </li>
-        ))}
-      </ol>
-      <button type="button" className={BUTTON} onClick={onLeave}>
-        Play again
-      </button>
-    </div>
-  );
+/** What just happened, for screen readers. */
+function describeMove({ round }: GameState): string {
+  if (round.stage === "done") {
+    return `${describeResult(round).text} It was ${round.town}, ${round.country!.name}.`;
+  }
+  if (round.stage === "town") {
+    return `Yes, ${round.country!.name}. ${round.countryPoints} points. Now pick the town.`;
+  }
+  const last = round.guesses.at(-1);
+  if (!last) return `Round ${round.number}. Which country is this?`;
+  const hint = round.guesses.length <= 3 ? hintValues(round)[round.guesses.length - 1] : null;
+  return `${last.name} is wrong. ${hint ? `New hint: ${hint}. ` : ""}Tries left: ${round.guessesLeft}.`;
 }
