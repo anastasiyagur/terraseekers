@@ -5,7 +5,8 @@ import { callGame } from "@/lib/game/service";
 
 /**
  * Plays one move. Every body needs { roundId }, plus:
- *   country: { countryCode }   town: { town }   skip and next: nothing else
+ *   continent: { continent }   country: { countryCode }   town: { town }
+ *   begin (the photo has loaded), timeup, skip and next: nothing else
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/games/[gameId]/[action]">) {
   const { gameId, action } = await ctx.params;
@@ -17,6 +18,14 @@ export async function POST(request: Request, ctx: RouteContext<"/api/games/[game
       p_token_hash: await requireGuest(),
     };
     switch (action) {
+      case "begin":
+        return Response.json(await callGame("begin_round", move));
+      case "timeup":
+        return Response.json(await callGame("time_up", move));
+      case "continent":
+        return Response.json(
+          await callGame("guess_continent", { ...move, p_continent: requireText(body.continent) }),
+        );
       case "country":
         return Response.json(
           await callGame("guess_country", { ...move, p_country_code: requireText(body.countryCode) }),

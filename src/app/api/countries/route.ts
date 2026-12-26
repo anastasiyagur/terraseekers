@@ -8,10 +8,16 @@ export async function GET() {
   try {
     const { data, error } = await createServerClient()
       .from("countries")
-      .select("code, name")
+      .select("code, name, continent, also_continent")
       .order("name");
     if (error) throw new Error(`countries: ${error.code} ${error.message}`);
-    return Response.json(data);
+    return Response.json(
+      data.map(({ code, name, continent, also_continent }) => ({
+        code,
+        name,
+        continents: also_continent ? [continent, also_continent] : [continent],
+      })),
+    );
   } catch (cause) {
     return errorResponse(cause);
   }

@@ -108,7 +108,18 @@ export function Postmark({ text, className = "" }: { text: string; className?: s
   );
 }
 
-export type StampState = "won" | "missed" | "skipped" | "blank";
+/** A stamp is built in three parts: continent = frame, country = picture, town = postmark. */
+export type StampState = "complete" | "won" | "started" | "missed" | "skipped" | "blank";
+
+export function stampState(round: {
+  continentRight: boolean;
+  countryRight: boolean;
+  townRight: boolean;
+}): StampState {
+  if (round.townRight) return "complete";
+  if (round.countryRight) return "won";
+  return round.continentRight ? "started" : "missed";
+}
 
 /** The souvenir of a round. Decorative: always write the outcome next to it. */
 export function PlaceStamp(props: {
@@ -132,7 +143,7 @@ export function PlaceStamp(props: {
           {ART[(round - 1) % ART.length]}
         </svg>
       </div>
-      {state === "won" && (
+      {state === "complete" && (
         <Postmark
           text={String(points)}
           className={`${points === 200 ? "red" : ""} ${fresh ? "a-thump" : ""}`}

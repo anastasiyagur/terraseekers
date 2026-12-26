@@ -3,10 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { Difficulty } from "@/lib/content/location-pool";
 import { request, RequestError } from "@/lib/game/client";
-import type { Country, GameState } from "@/lib/game/types";
+import { CONTINENTS, type Country, type GameState } from "@/lib/game/types";
 import { Panorama } from "./Panorama";
-import { CountryPanel, describeResult, hintValues, ResultPanel, TownPanel } from "./RoundPanels";
+import { ContinentPanel, CountryPanel, describeResult, hintValues, ResultPanel, TownPanel } from "./RoundPanels";
 import { ExpiredScreen, LoadingScreen, ResultsScreen, StartScreen } from "./Screens";
+import { endTime, Timer } from "./Timer";
 import { LogoMark, Notice, PlaceStamp } from "./ui";
 import { usePhoneKeyboard } from "./usePhoneKeyboard";
 
@@ -19,6 +20,10 @@ export function Game() {
   const [loading, setLoading] = useState<string | null>("Opening the game…");
   const [countries, setCountries] = useState<Country[]>([]);
   const [game, setGame] = useState<GameState | null>(null);
+  // When the round's time runs out, on this browser's performance clock.
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  // Counts moves, so a late answer to an older request cannot undo a newer one.
+  const moves = useRef(0);
   const [showResults, setShowResults] = useState(false);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
@@ -31,13 +36,18 @@ export function Game() {
 
   usePhoneKeyboard(root);
 
+  function show(next: GameState) {
+    setGame(next);
+    setEndsAt(endTime(next.round.msLeft));
+  }
+
   async function open() {
     try {
       setCountries(await request<Country[]>("/api/countries"));
       const saved = localStorage.getItem(SAVED_GAME);
       if (!saved) return;
       try {
-        setGame(await request<GameState>(`/api/games/${saved}`));
+        show(await request<GameState>(`/api/games/${saved}`));
       } catch (cause) {
         // An old game is not an error: just show the start screen.
         if (!(cause instanceof RequestError && cause.status < 500)) throw cause;
@@ -68,11 +78,12 @@ export function Game() {
   /** Sends one move and shows the new state. Sending the same move twice never scores twice. */
   async function move(action: () => Promise<GameState>): Promise<boolean> {
     setBusy(true);
+    moves.current += 1;
     try {
       const next = await action();
       setProblem(null);
       setFresh(true);
-      setGame(next);
+      show(next);
       setAnnouncement(describeMove(next));
       return true;
     } catch (cause) {
@@ -99,15 +110,28 @@ export function Game() {
     }
   }
 
-  async function start(difficulty: Difficulty) {
+  /** Starts the clock once the photo shows. If this fails, the first guess starts it instead. */
+  async function begin({ gameId, timed, round }: GameState) {
+    if (!timed || round.msLeft !== null || round.stage === "done") return;
+    const before = moves.current;
+    try {
+      const next = await request<GameState>(`/api/games/${gameId}/begin`, { roundId: round.id });
+      if (moves.current === before) show(next);
+    } catch (cause) {
+      console.warn("The clock did not start:", cause);
+    }
+  }
+
+  async function start(difficulty: Difficulty, timed: boolean) {
     setProblem(null);
     setLoading("Finding five places…");
     try {
-      const started = await request<GameState>("/api/games", { difficulty });
+      const started = await request<GameState>("/api/games", { difficulty, timed });
       localStorage.setItem(SAVED_GAME, started.gameId);
       setShowResults(false);
       setFresh(false);
-      setGame(started);
+      moves.current += 1;
+      show(started);
       setAnnouncement(describeMove(started));
     } catch (cause) {
       setProblem({
@@ -117,14 +141,14 @@ export function Game() {
             ? cause.message
             : "Check your connection, then try again.",
         label: "Try again",
-        retry: () => void start(difficulty),
+        retry: () => void start(difficulty, timed),
       });
     } finally {
       setLoading(null);
     }
   }
 
-  const play = (action: "country" | "town" | "skip" | "next", extra?: object) => {
+  const play = (action: "continent" | "country" | "town" | "timeup" | "skip" | "next", extra?: object) => {
     const url = `/api/games/${game!.gameId}/${action}`;
     const body = { roundId: game!.round.id, ...extra };
     return move(() => request<GameState>(url, body));
@@ -147,7 +171,8 @@ export function Game() {
     </Notice>
   );
 
-  function renderRound({ round, score, status, totalRounds }: GameState) {
+  function renderRound(state: GameState) {
+    const { round, score, status, totalRounds } = state;
     const photoState = photo?.roundId === round.id ? photo.result : "loading";
     const panel = { round, busy, fresh, notice };
     const ready = photoState === "ready";
@@ -160,6 +185,9 @@ export function Game() {
             <b className="font-normal">TerraSeekers</b>
           </span>
           <div>
+            {endsAt !== null && round.stage !== "done" && (
+              <Timer key={endsAt} endsAt={endsAt} onEnd={() => void play("timeup")} />
+            )}
             <span className="stat">
               Round{" "}
               <b>
@@ -175,7 +203,10 @@ export function Game() {
           <Panorama
             view={round.view}
             attempt={attempt}
-            onResult={(result) => setPhoto({ roundId: round.id, result })}
+            onResult={(result) => {
+              setPhoto({ roundId: round.id, result });
+              if (result === "ready") void begin(state);
+            }}
           />
           {photoState === "loading" && (
             <div className="cover">
@@ -213,6 +244,15 @@ export function Game() {
             </div>
           )}
         </div>
+        {round.stage === "continent" && (
+          <ContinentPanel
+            key={round.id}
+            {...panel}
+            ready={ready}
+            onPick={(continent) => void play("continent", { continent })}
+            onSkip={skip}
+          />
+        )}
         {round.stage === "country" && (
           <CountryPanel
             key={round.id}
@@ -270,8 +310,12 @@ function describeMove({ round }: GameState): string {
   if (round.stage === "town") {
     return `Yes, ${round.country!.name}. ${round.countryPoints} points. Now pick the town.`;
   }
+  if (round.stage === "continent") return `Round ${round.number}. Which continent is this?`;
   const last = round.guesses.at(-1);
-  if (!last) return `Round ${round.number}. Which country is this?`;
-  const hint = round.guesses.length <= 3 ? hintValues(round)[round.guesses.length - 1] : null;
+  if (!last) {
+    const continent = CONTINENTS[round.continent!];
+    return `${round.continentPoints ? "Yes" : "No"}, it is ${continent}. ${round.continentPoints} points. Which country is this?`;
+  }
+  const hint = hintValues(round)[round.guesses.length - 1];
   return `${last.name} is wrong. ${hint ? `New hint: ${hint}. ` : ""}Tries left: ${round.guessesLeft}.`;
 }

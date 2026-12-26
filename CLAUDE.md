@@ -2,7 +2,7 @@
 
 # TerraSeekers
 
-A geography learning game: look around a real street-level photo, guess the country in up to five tries with hints, then pick the town from four choices. Five rounds per practice game, three difficulties, no account needed.
+A geography learning game: look around a real street-level photo, pick the continent (one try), type the country (three tries with hints), then pick the town from four choices. There is an optional 90-second timer. Five rounds per practice game, three difficulties, no account needed.
 
 Full specification: `docs/SPEC.md`. Read the relevant section before starting work on it: 3 gameplay, 6 database, 7 security, 8 API, 9 content, 11 frontend and imagery, 12 tests, 13 phases.
 
@@ -27,8 +27,9 @@ Work on the current phase only, and update this section when it changes.
 ## Rules that must hold
 
 - The server picks questions, grades answers and keeps score. Never trust points, timing or correctness from the browser.
-- Never send the country or town before it is guessed or the round is over, and never send future rounds. `game_state` in the migrations is the only place that decides this.
-- Each round allows five different country guesses, then one town pick. Retries must not score twice.
+- Never send the continent, country or town before it is guessed or the round is over, and never send future rounds. `game_state` in the migrations is the only place that decides this.
+- The server keeps the clock. The browser's countdown is only a display.
+- Each round allows one continent pick, three different country guesses, then one town pick. Retries must not score twice.
 - A broken round can be skipped: no points, and not counted as wrong.
 - Multi-table writes happen in one Postgres transaction (a database function), not several Supabase calls.
 - Every table has RLS enabled explicitly, with no `anon` or `authenticated` access to game or content tables. Supabase secret keys stay in server-only modules.

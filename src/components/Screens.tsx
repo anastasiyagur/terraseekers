@@ -1,9 +1,9 @@
 "use client";
 
-import { type CSSProperties, type ReactNode, useEffect, useRef } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Difficulty } from "@/lib/content/location-pool";
 import type { GameState, RoundSummary } from "@/lib/game/types";
-import { CountUp, Credit, Icon, LogoMark, PlaceStamp, type StampState } from "./ui";
+import { CountUp, Credit, Icon, LogoMark, PlaceStamp, stampState, type StampState } from "./ui";
 
 // Matches how scripts/pick-towns.mts sorts towns by size.
 const LEVELS: { difficulty: Difficulty; name: string; places: string }[] = [
@@ -24,8 +24,9 @@ const PILE = [
 export function StartScreen(props: {
   disabled: boolean;
   notice: ReactNode;
-  onStart: (difficulty: Difficulty) => void;
+  onStart: (difficulty: Difficulty, timed: boolean) => void;
 }) {
+  const [timed, setTimed] = useState(true);
   return (
     <div className="start">
       <main className="say">
@@ -39,8 +40,10 @@ export function StartScreen(props: {
             <b>Look around</b> a real street photo. Drag to turn.
           </li>
           <li>
-            <b>Name the country.</b> You have five tries, worth 100, 80, 60, 40, then 20 points. The
-            first three misses each unlock a hint.
+            <b>Pick the continent.</b> One try, 20 points.
+          </li>
+          <li>
+            <b>Name the country.</b> Three tries, worth 80, 50, then 20. Each miss unlocks a hint.
           </li>
           <li>
             <b>Pick the town</b> from four choices for 100 more.
@@ -54,7 +57,7 @@ export function StartScreen(props: {
                 type="button"
                 className="level perf"
                 disabled={props.disabled}
-                onClick={() => props.onStart(difficulty)}
+                onClick={() => props.onStart(difficulty, timed)}
               >
                 <b>{name}</b>
                 <span>{places}</span>
@@ -62,7 +65,13 @@ export function StartScreen(props: {
             </div>
           ))}
         </div>
-        <p>Five rounds, about five minutes.</p>
+        <label className="timed">
+          <input type="checkbox" checked={timed} onChange={(event) => setTimed(event.target.checked)} />
+          <span>
+            <b>Play against the clock.</b> 90 seconds a round, starting when the photo loads.
+          </span>
+        </label>
+        <p>Five rounds, up to 200 points each.</p>
       </main>
       <div className="art" aria-hidden="true">
         <div className="pile">
@@ -74,7 +83,7 @@ export function StartScreen(props: {
                 { "--x": `${x}%`, "--y": `${y}%`, "--a": `${tilt}deg`, "--pw": `${size}%` } as CSSProperties
               }
             >
-              <PlaceStamp round={round} state={round === 1 ? "won" : "blank"} points={200} />
+              <PlaceStamp round={round} state={round === 1 ? "complete" : "blank"} points={200} />
             </div>
           ))}
         </div>
@@ -111,12 +120,14 @@ export function ExpiredScreen({ onRestart }: { onRestart: () => void }) {
   );
 }
 
-/** The town is worth 100 and the country at most 100, so more than 100 means both were right. */
-function describeSummary({ points, skipped }: RoundSummary): { state: StampState; text: string } {
-  if (skipped) return { state: "skipped", text: "Skipped" };
-  if (points === 0) return { state: "missed", text: "Missed" };
-  if (points === 200) return { state: "won", text: "Perfect" };
-  return { state: "won", text: points > 100 ? "Country and town" : "Country only" };
+function describeSummary(round: RoundSummary): { state: StampState; text: string } {
+  if (round.skipped) return { state: "skipped", text: "Skipped" };
+  const state = stampState(round);
+  if (round.points === 200) return { state, text: "Perfect" };
+  if (state === "complete") return { state, text: "Country and town" };
+  if (state === "won") return { state, text: "Country only" };
+  if (state === "started") return { state, text: "Continent only" };
+  return { state, text: round.timedOut ? "Out of time" : "Missed" };
 }
 
 export function ResultsScreen(props: { game: GameState; fresh: boolean; onLeave: () => void }) {
@@ -135,8 +146,8 @@ export function ResultsScreen(props: { game: GameState; fresh: boolean; onLeave:
             Your five places
           </h1>
           <p>
-            You named {rounds.filter((round) => round.points > 0).length} of 5 countries and{" "}
-            {rounds.filter((round) => round.points > 100).length} of 5 towns.
+            You named {rounds.filter((round) => round.countryRight).length} of 5 countries and{" "}
+            {rounds.filter((round) => round.townRight).length} of 5 towns.
           </p>
         </div>
         <button type="button" className="btn main" onClick={props.onLeave}>
@@ -155,8 +166,11 @@ export function ResultsScreen(props: { game: GameState; fresh: boolean; onLeave:
                   <p>{round.country}</p>
                   <p className="pts">{round.points} points</p>
                   <p className="st">
-                    {state === "won" && <Icon name="tick" />}
-                    {state === "missed" && <Icon name="cross" />}
+                    {state === "missed" ? (
+                      <Icon name="cross" />
+                    ) : (
+                      state !== "skipped" && <Icon name="tick" />
+                    )}
                     {text}
                   </p>
                 </div>

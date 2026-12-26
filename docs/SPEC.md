@@ -4,7 +4,7 @@
 
 The short working rules and current phase live in `CLAUDE.md` at the repo root. This file is the full reference.
 
-**Changed in December 2026:** the game is now "guess the country in five tries, then pick the town", not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
+**Changed in December 2026:** the game is now "continent, then country in three tries, then town", with an optional timer, not four country choices. Sections 3, 6.2 and 8 describe the new game. Where another section still mentions four country options, distractors or publishing questions, sections 3, 6.2 and 8 win. The `questions` and `question_options` tables exist but are unused.
 
 ## 1. Instructions for Claude Code
 
@@ -46,12 +46,13 @@ Do not copy the assets, interface, wording, level layouts or proprietary content
 
 1. The player picks easy, medium or hard. The server picks five random active places of that level, each in a different country.
 2. The browser gets only the current round: the view, the guesses so far and the hints earned.
-3. **Country:** the player types a country, with up to five tries. The right answer earns 100, 80, 60, 40 or 20 points.
-4. Misses unlock hints in order: continent, rounded population, first letter of the country.
+3. **Continent:** one try from six buttons, worth 20 points. A miss shows the right continent and the round goes on. Countries on two continents (`countries.also_continent`) accept either.
+4. **Country:** the player types a country on that continent, with up to three tries, worth 80, 50 or 20 points. The first miss unlocks the rounded population, the second the first letter.
 5. **Town:** a correct country unlocks one pick from four towns in that country, worth 100 points.
-6. Five misses, or a wrong town, end the round. Points already earned are kept. The answer is then shown.
-7. A round with a broken photo can be skipped. It is marked as skipped, and points already earned are kept.
-8. After five rounds the player sees the total out of 1,000 and a list of the places.
+6. Three country misses, or a wrong town, end the round. Points already earned are kept. The answer is then shown.
+7. **Timer:** 90 seconds a round, on by default, and can be turned off on the start screen. It starts when the photo has loaded (`begin`) or at the first guess. The server decides when time is up, with 2 seconds of grace for a guess in transit. Earned points are kept.
+8. A round with a broken photo can be skipped. It is marked as skipped, and points already earned are kept.
+9. After five rounds the player sees the total out of 1,000 and a list of the places.
 
 Practice games are unlimited and need no account. Wrong towns are picked by code (`scripts/wrong-towns.mts`): same country, similar size, at least 50 km away where possible. Difficulty starts as a guess from town size and can be changed at `/review`.
 
@@ -172,15 +173,15 @@ Correct country is derived from the associated location; do not add a redundant 
 
 ### 6.2 Session entities (Phase 2)
 
-Defined in `supabase/migrations/20261226210000_games.sql`.
+Defined in `supabase/migrations/20261226210000_games.sql` and changed by `20261226230000_continent_and_timer.sql`.
 
 | Table | Purpose |
 |---|---|
 | games | One game: hashed guest token, difficulty, status, current round, expiry after 24 hours |
-| game_rounds | Five per game. Copies the answer, view and four shuffled town options at the start, so later edits cannot change a game. Holds stage (country, town, done), points and skipped |
-| round_guesses | Each country guess. A country can be guessed once per round, five guesses at most |
+| game_rounds | Five per game. Copies the answer, view and four shuffled town options at the start, so later edits cannot change a game. Holds stage (continent, country, town, done), points, deadline, timed out and skipped |
+| round_guesses | Each country guess. A country can be guessed once per round, three guesses at most |
 
-All rules are in database functions (`start_game`, `get_game`, `guess_country`, `guess_town`, `skip_round`, `next_round`). Each one locks the game, checks ownership, makes one change and returns `game_state`, the only thing sent to the browser. The score is always added up from the rounds.
+All rules are in database functions (`start_game`, `get_game`, `begin_round`, `time_up`, `guess_continent`, `guess_country`, `guess_town`, `skip_round`, `next_round`). Each one locks the game, checks ownership, makes one change and returns `game_state`, the only thing sent to the browser. The score is always added up from the rounds.
 
 ### 6.3 Future extensions (do not implement prematurely)
 
@@ -266,8 +267,11 @@ JSON only. Every game route returns the full current state, typed as `GameState`
 
 | Route | Body | Does |
 |---|---|---|
-| POST /api/games | difficulty | Starts a game and sets the guest cookie |
+| POST /api/games | difficulty, timed | Starts a game and sets the guest cookie |
 | GET /api/games/:gameId | | Resumes after a refresh |
+| POST /api/games/:gameId/begin | roundId | Starts the clock once the photo has loaded |
+| POST /api/games/:gameId/timeup | roundId | Ends the round if its time is up |
+| POST /api/games/:gameId/continent | roundId, continent | Picks the continent |
 | POST /api/games/:gameId/country | roundId, countryCode | Guesses the country |
 | POST /api/games/:gameId/town | roundId, town | Picks the town |
 | POST /api/games/:gameId/skip | roundId | Skips a broken round |

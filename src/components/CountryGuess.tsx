@@ -28,7 +28,11 @@ function suggest(countries: Country[], typed: string): Country[] {
 
 /** The country box. Suggestions sit below it, because above it they would cover Google's logo. */
 export function CountryGuess(props: {
+  /** Countries on the round's continent. */
   countries: Country[];
+  /** Every country, to explain why one from elsewhere is not in the list. */
+  allCountries: Country[];
+  continentName: string;
   guessed: string[];
   ready: boolean;
   busy: boolean;
@@ -83,7 +87,13 @@ export function CountryGuess(props: {
     const country =
       props.countries.find((c) => fold(c.name) === typed || c.code === SHORT_NAMES[typed]) ??
       (suggestions.length === 1 ? suggestions[0] : undefined);
-    // Neither of these mistakes uses up a try.
+    // None of these mistakes uses up a try.
+    const elsewhere =
+      !country &&
+      props.allCountries.find((c) => fold(c.name) === typed || c.code === SHORT_NAMES[typed]);
+    if (elsewhere) {
+      return complain(`${elsewhere.name} isn't in ${props.continentName}. No try used.`);
+    }
     if (!country) return complain("Pick a country from the list. No try used.");
     if (props.guessed.includes(country.code)) {
       return complain(`You already tried ${country.name}. No try used.`);
